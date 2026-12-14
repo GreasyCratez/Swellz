@@ -1,0 +1,28 @@
+{
+  "name": "Swellz",
+  "manufacturer": "GreasyCratez",
+  "version": "0.1.2",
+  "format": "vst2",
+  "kind": "effect",
+  "uid": "Swlz",
+  "numInputs": 2,
+  "numOutputs": 2,
+  "category": "Effect",
+  "shortName": "SWELLZ",
+  "knobs": [
+    { "parameter": 1, "label": "Control" },
+    { "parameter": 2, "label": "Length" },
+    { "parameter": 3, "label": "Vol" }
+  ],
+  "shiftKnobs": [
+    { "parameter": 5, "label": "Switch" },
+    { "parameter": 6, "label": "Mode" },
+    { "parameter": 4, "label": "Tone" }
+  ],
+  "file32": "VST/swellz-arm32.so",
+  "file64": "VST/swellz-arm64.so",
+  "description": "A magnetic-drum echo: four playback heads on a spinning drum, twelve head combinations, and Echo, Repeat or Swell. Repeats stay in time with each other because the heads are fixed on one drum. Ours: a motor speed, MPC sync, age, width and a BENT page.",
+  "author": "GreasyCratez",
+  "url": "",
+  "license": "MIT"
+}
