@@ -1,5 +1,7 @@
 # Swellz
 
+![Swellz](docs/screenshots/swellz.png)
+
 A magnetic-drum echo for Akai MPC standalones. Four playback heads sit on one spinning drum, so the repeats stay in
 ratio with each other. Twelve head combinations, and three modes: Echo (one pass), Repeat (the heads feed the drum)
 and Swell (the closed heads leak, and the sound clouds up). A warm record path, a level eye, and a BENT page of
