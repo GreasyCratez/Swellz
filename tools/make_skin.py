@@ -8,7 +8,7 @@ import shutil
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.environ.get("MPC_SDK") or os.path.join(HERE, "..", "..", ".."), "tools"))
@@ -41,8 +41,20 @@ with open(os.path.join(CHASSIS, "anchors.json"), encoding="utf-8") as f:
     ANCHOR = json.load(f)
 FACE_PARAMS = ("Control", "Length", "Vol", "Switch")
 KSTRIP = 90
-COL_CX = (867, 1023, 1179)
-ROW_CY = (144, 263, 382, 501)
+MARGIN = 26                               # wood showing round the deck
+GAP = 22                                  # wood between the machine and the deck
+
+
+def _machine_right():
+    """The machine's right-most solid pixel on the screen, read off the plate."""
+    a = np.asarray(Image.open(os.path.join(CHASSIS, "machine.png")).convert("RGBA"))[..., 3]
+    return int(np.where((a > 200).any(axis=0))[0].max())
+
+
+PX, PY = _machine_right() + GAP, MARGIN   # the deck: right of the machine, on the desk
+PW, PH = W - MARGIN - PX, HT - 2 * MARGIN
+COL_CX = tuple(PX + (PW - 312) // 2 + 156 * i for i in range(3))
+ROW_CY = tuple(PY + 122 + 118 * i for i in range(4))
 CELL_W = 136
 DKNOB = 70
 NAME_DY = 22
@@ -68,7 +80,6 @@ NAMES = {
 }
 INK = (231, 218, 184)
 VAL_COL = (244, 226, 183)
-BG = (26, 32, 28)
 
 
 def H(name):
@@ -255,19 +266,45 @@ def heads_strip():
     return strip
 
 
+def desk():
+    """Behind everything: the butcher-block desk, same camera and lights (render_chassis.py -- --desk)."""
+    im = Image.open(os.path.join(CHASSIS, "desk.png")).convert("RGBA")
+    if im.size != (W, HT):
+        raise ValueError("tools/chassis/desk.png must be %dx%d" % (W, HT))
+    return im
+
+
+def on_face(x, y):
+    """A point given in the 0.1.2 framing, moved with the machine (the framing is a plain scale and shift)."""
+    old0, old1 = np.array((117.09, 515.74)), np.array((660.47, 520.04))   # Control and Switch centres in 0.1.2
+    new0 = np.array(ANCHOR["Control"][0])
+    k = (ANCHOR["Switch"][0][0] - new0[0]) / (old1[0] - old0[0])
+    return tuple(new0 + k * (np.array((x, y)) - old0))
+
+
+def lay_panel(im, pan, x, y):
+    """Lay the deck on the desk: a tight contact shadow and a wider soft one, thrown right and down."""
+    a = pan.getchannel("A")
+    for dx, dy, blur, alpha in ((2, 3, 2.5, 150), (7, 10, 13, 115)):
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        sh.paste((18, 10, 4, alpha), (x + dx, y + dy), a)
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(blur)))
+    im.alpha_composite(pan, (x, y))
+
+
 def draw_machine(im):
     im.alpha_composite(Image.open(os.path.join(CHASSIS, "machine.png")).convert("RGBA"))
     d = ImageDraw.Draw(im)
     bx, by = ANCHOR["brand"]
-    mark = gc_mark.mask(103)
+    mark = gc_mark.mask(98)
     gc_mark.stamp(im, bx - mark.width / 2, by - mark.height / 2, mark.width, INK)
     mx, my = ANCHOR["model"]
     tracked(d, (mx - 27, my - 3), "FREE / NOON    74 · 148 · 222 · 296 ms", font(FONT_MED, 16), INK, 0.45)
     lx, ly = ANCHOR["lever"]
-    tracked(d, (lx, ly + 49), "ECHO   /   BYPASS", font(FONT_SEMI, 16), (37, 35, 23), 0.8)
+    tracked(d, (lx, ly + 47), "ECHO   /   BYPASS", font(FONT_SEMI, 16), (37, 35, 23), 0.8)
     for n, (hx, hy) in enumerate(ANCHOR["heads"], 1):
-        tracked(d, (hx, 380), str(n), font(FONT_SEMI, 17), (38, 35, 22), 0)
-    tracked(d, (283, 380), "HEADS", font(FONT_SEMI, 16), (38, 35, 22), 1.3)
+        tracked(d, (hx, on_face(0, 380)[1]), str(n), font(FONT_SEMI, 17), (38, 35, 22), 0)
+    tracked(d, on_face(283, 380), "HEADS", font(FONT_SEMI, 16), (38, 35, 22), 1.3)
     for p, name in zip(FACE_PARAMS, ["CONTROL", "LENGTH OF SWELL", "ECHO VOLUME", "HEAD SELECT"]):
         x, y = ANCHOR["legends"][p]
         tracked(d, (x, y + 2), name, font(FONT_SEMI, 17), INK, 0.7)
@@ -275,7 +312,7 @@ def draw_machine(im):
 
 
 def draw_deck(im):
-    x, y, w, h = 787, 19, 479, 590
+    x, y, w, h = PX, PY, PW, PH
     # A single milled rail and an inked insert keep the deck quieter than the transport.
     yy, xx = np.indices((h, w))
     rng = np.random.default_rng(76)
@@ -285,15 +322,15 @@ def draw_deck(im):
     mask = Image.new("L", (w, h))
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius=12, fill=255)
     insert.putalpha(mask)
-    im.alpha_composite(insert, (x, y))
+    lay_panel(im, insert, x, y)
     d = ImageDraw.Draw(im)
     d.rounded_rectangle((x, y, x + w - 1, y + h - 1), radius=12, outline=(109, 101, 75), width=2)
     d.rounded_rectangle((x + 3, y + 3, x + w - 4, y + h - 4), radius=10, outline=(62, 66, 55))
-    d.text((x + 23, y + 17), "Control deck", font=font(FONT_SERIF, 26), fill=INK)
-    d.text((x + w - 22, y + 31), "Q-LINK", anchor="rm", font=font(FONT_SEMI, 17), fill=(206, 185, 137))
-    d.line((x + 18, 72, x + w - 19, 72), fill=(119, 114, 86))
+    d.text((x + 23, y + 13), "Control deck", font=font(FONT_SERIF, 26), fill=INK)
+    d.text((x + w - 22, y + 28), "Q-LINK", anchor="rm", font=font(FONT_SEMI, 17), fill=(206, 185, 137))
+    d.line((x + 18, y + 51, x + w - 19, y + 51), fill=(119, 114, 86))
     for (title, params), cx in zip(COLS, COL_CX):
-        tracked(d, (cx, 90), title, font(FONT_SEMI, 18), (224, 197, 137), 2.6)
+        tracked(d, (cx, y + 68), title, font(FONT_SEMI, 18), (224, 197, 137), 2.6)
         for p, cy in zip(params, ROW_CY):
             if p == "Engage":
                 continue
@@ -302,8 +339,8 @@ def draw_deck(im):
             d.rounded_rectangle(
                 (cx - 47, vy, cx + 47, vy + VAL_H - 1), radius=5, fill=(19, 23, 20), outline=(85, 84, 65)
             )
-    for sx in (945, 1101):
-        d.line((sx, 82, sx, 585), fill=(78, 80, 64))
+    for sx in (COL_CX[0] + 78, COL_CX[1] + 78):
+        d.line((sx, y + 60, sx, y + h - 12), fill=(78, 80, 64))
     for sx in (x + 11, x + w - 12):
         for sy in (y + 11, y + h - 12):
             d.ellipse((sx - 3, sy - 3, sx + 3, sy + 3), fill=(118, 111, 87))
@@ -450,7 +487,7 @@ def face_knob_def(strip, size, frames):
 
 def build_tui(widgets, defs_extra):
     defs = list(defs_extra.items())
-    bgc = "ff16120e"
+    bgc = "ff5e4330"                          # the desk's brown, so a late image never flashes dark
     defs.append(("knob overlay", overlay_component("KnobOverlay", knob_overlay_data(), bgc)))
     ch = []
     for wd in widgets:
@@ -612,7 +649,7 @@ def main():
             made.add(wd["frames"])
             save("deck_%d.png" % wd["frames"], pointer_strip(DKNOB, wd["frames"]))
 
-    bg = Image.new("RGBA", (W, HT), BG + (255,))
+    bg = desk()
     draw_machine(bg)
     draw_deck(bg)
     bg_rgb = bg.convert("RGB")

@@ -1,10 +1,14 @@
-"""Optional art bake: blender -b -P tools/render_chassis.py (Blender 5.x).
-The normal MPC build uses this script's checked-in colour plate and screen anchors.
+"""Optional art bake: blender -b -P tools/render_chassis.py [-- --draft] [-- --desk] [-- --dry]
+(Blender 5.x), after python tools/desk_wood.py.
+The normal MPC build uses this script's checked-in plates and screen anchors in tools/chassis/: machine.png (the drum
+machine on a transparent film with its own shadow), lever_on/off.png (the switch patches), desk.png (--desk: the
+butcher-block desk alone under the same camera and lights) and anchors.json. --dry prints the framing and stops.
 All geometry, materials and lighting are original. Positions below are in model space.
 """
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import bpy
@@ -14,10 +18,13 @@ from mathutils import Vector
 TOOLS = Path(__file__).resolve().parent
 OUT = TOOLS / "chassis"
 OUT.mkdir(exist_ok=True)
+DRAFT = "--draft" in sys.argv
+DESK = "--desk" in sys.argv          # the desk alone (desk.png)
+DRY = "--dry" in sys.argv            # print the framing, render nothing
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.render.engine = "CYCLES"
-scene.cycles.samples = 88
+scene.cycles.samples = 24 if DRAFT else 220
 scene.cycles.use_denoising = True
 # Use an available GPU for the bake; CPU produces the same geometry.
 prefs = bpy.context.preferences.addons["cycles"].preferences
@@ -34,12 +41,13 @@ for backend in ("OPTIX", "CUDA", "HIP", "METAL"):
         continue
 scene.render.resolution_x, scene.render.resolution_y = 1280, 628
 scene.render.resolution_percentage = 100
-scene.render.image_settings.color_mode = "RGB"
+scene.render.film_transparent = not DESK
+scene.render.image_settings.color_mode = "RGB" if DESK else "RGBA"
 scene.world = bpy.data.worlds.new("Softbox room")
 scene.world.use_nodes = True
 scene.world.node_tree.nodes["Background"].inputs[0].default_value = (0.30, 0.34, 0.35, 1)
 scene.world.node_tree.nodes["Background"].inputs[1].default_value = 0.38
-scene.view_settings.view_transform = "AgX"
+scene.view_settings.view_transform = "Standard" if DESK else "AgX"   # Standard on the desk: the house wood tone
 
 
 def material(name, color, metal=0, rough=0.4, grain=0):
@@ -76,7 +84,6 @@ cap_finish = material("Satin bronze-grey drum cap", (0.19, 0.15, 0.097), 0.40, 0
 panel = material("Espresso instrument glass", (0.022, 0.020, 0.017), 0.28, 0.30, 175)
 dark = material("Oxidised cast frame", (0.06, 0.065, 0.054), 0.71, 0.36)
 copper = material("Copper leads", (0.34, 0.118, 0.041), 0.58, 0.32)
-floor = material("Petrol grey studio", (0.024, 0.038, 0.036), 0.12, 0.72, 85)
 glass = material("Clear moulded cover", (0.92, 0.99, 0.96), 0, 0.065)
 p = glass.node_tree.nodes["Principled BSDF"]
 p.inputs["Transmission Weight"].default_value = 1
@@ -149,7 +156,60 @@ serif = bpy.data.fonts.load(str(TOOLS / "fonts/DejaVuSerif.ttf"))
 bold = bpy.data.fonts.load(str(TOOLS / "fonts/DejaVuSerif-Bold.ttf"))
 front = (math.pi / 2, 0, 0)
 axle = (0, math.pi / 2, 0)
-box("Studio", (0, 0, -0.04), (200, 200, 0.08), floor, 0)
+
+# The desk: an oiled butcher-block top (tools/desk_wood.py draws the colour and relief). Under the machine it is the
+# shadow catcher, so the plate carries the real shadow and the wood's warm bounce; with --desk it is the page
+# background. The camera looks down at only about 28 degrees, so the texture is stretched front to back to keep the
+# staves about as wide on screen as on the other pedals.
+TABLE_W, TABLE_H, TABLE_CY = 24.0, 20.0, 4.0
+wood = bpy.data.materials.new("Butcher block")
+wood.use_nodes = True
+wn = wood.node_tree
+wb = wn.nodes["Principled BSDF"]
+wtc = wn.nodes.new("ShaderNodeTexCoord")
+wmp = wn.nodes.new("ShaderNodeMapping")
+wmp.inputs["Location"].default_value = (0.5, 0.5 - TABLE_CY / TABLE_H, 0)
+wmp.inputs["Scale"].default_value = (1.0 / TABLE_W, 1.0 / TABLE_H, 1)
+wcol = wn.nodes.new("ShaderNodeTexImage")
+wcol.image = bpy.data.images.load(str(OUT / "desk_albedo.png"))
+wcol.interpolation = "Cubic"
+whgt = wn.nodes.new("ShaderNodeTexImage")
+whgt.image = bpy.data.images.load(str(OUT / "desk_height.png"))
+whgt.image.colorspace_settings.name = "Non-Color"
+wbump = wn.nodes.new("ShaderNodeBump")
+wbump.inputs["Strength"].default_value = 0.22
+wbump.inputs["Distance"].default_value = 0.012
+wrough = wn.nodes.new("ShaderNodeMapRange")       # pores and seams stay matt, the sanded wood takes the oil
+wrough.inputs["To Min"].default_value = 0.68
+wrough.inputs["To Max"].default_value = 0.50
+wn.links.new(wtc.outputs["Object"], wmp.inputs["Vector"])
+wn.links.new(wmp.outputs["Vector"], wcol.inputs["Vector"])
+wn.links.new(wmp.outputs["Vector"], whgt.inputs["Vector"])
+wn.links.new(wcol.outputs["Color"], wb.inputs["Base Color"])
+wn.links.new(whgt.outputs["Color"], wbump.inputs["Height"])
+wn.links.new(wbump.outputs["Normal"], wb.inputs["Normal"])
+wn.links.new(whgt.outputs["Color"], wrough.inputs["Value"])
+wn.links.new(wrough.outputs["Result"], wb.inputs["Roughness"])
+wb.inputs["Coat Weight"].default_value = 0.10
+wb.inputs["Coat Roughness"].default_value = 0.34
+bpy.ops.mesh.primitive_plane_add(size=80, location=(0, 0, 0))
+catcher = bpy.context.object
+catcher.name = "Desk"
+catcher.data.materials.append(wood)
+catcher.is_shadow_catcher = not DESK
+if not DESK:
+    # Only the camera sees wood. Reflections and bounce see the neutral petrol floor the machine was lit over, or the
+    # brass knob tops pick up the wood and turn copper orange. The shadow on the desk is unchanged.
+    flat = wn.nodes.new("ShaderNodeBsdfPrincipled")
+    flat.inputs["Base Color"].default_value = (0.024, 0.038, 0.036, 1)
+    flat.inputs["Metallic"].default_value = 0.12
+    flat.inputs["Roughness"].default_value = 0.72
+    mix = wn.nodes.new("ShaderNodeMixShader")
+    rays = wn.nodes.new("ShaderNodeLightPath")
+    wn.links.new(rays.outputs["Is Camera Ray"], mix.inputs["Fac"])
+    wn.links.new(flat.outputs["BSDF"], mix.inputs[1])
+    wn.links.new(wb.outputs["BSDF"], mix.inputs[2])
+    wn.links.new(mix.outputs["Shader"], wn.nodes["Material Output"].inputs["Surface"])
 for x in (-3.58, 3.58):
     for y in (-1.72, 1.66):
         cyl("Isolating foot", (x, y, 0.17), 0.30, 0.32, rubber)
@@ -332,8 +392,8 @@ bpy.ops.object.camera_add(location=(0.45, -30, 18.3))
 cam = bpy.context.object
 cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
 cam.data.type = "PERSP"
-cam.data.lens = 84
-cam.data.shift_x = 0.193
+cam.data.lens = 79.8                  # the machine at 95 %, wood round it (0.1.3)
+cam.data.shift_x = 0.1985
 cam.data.shift_y = 0.021
 scene.camera = cam
 bpy.context.view_layer.update()
@@ -352,9 +412,30 @@ layout["brand"] = pixel((-2.15, -2.194, 2.185))
 layout["model"] = pixel((2.02, -2.194, 2.175))
 layout["legends"] = {k: pixel((x, -2.192, 0.675)) for k, x in face_x.items()}
 layout["pilot_label"] = pixel((0, -2.195, 1.04))
+corners = [pixel((x, y, z)) for x in (-4.1, 4.1) for y in (-2.16, 2.12) for z in (0.01, 2.65)]
+corners += [pixel(lidpos(x, h, d)) for x in (-4.01, 4.01) for h in (0, 2.34) for d in (0, 0.3)]
+print("BOX", [min(c[0] for c in corners), min(c[1] for c in corners),
+              max(c[0] for c in corners), max(c[1] for c in corners)])
+if DRY:
+    sys.exit(0)
+if DESK:
+    for ob in scene.objects:
+        if ob.type != "LIGHT" and ob.type != "CAMERA" and ob is not catcher:
+            ob.hide_render = True
+    # an even warm lift for the desk only: the softboxes fall off toward the far side, and the margins live there
+    sun = bpy.data.lights.new("Desk lift", "SUN")
+    sun.energy, sun.color, sun.angle = 1.1, (1.0, 0.93, 0.84), math.radians(40)
+    sl = bpy.data.objects.new("Desk lift", sun)
+    sl.rotation_euler = (math.radians(20), math.radians(-25), 0)
+    scene.collection.objects.link(sl)
+    scene.render.filepath = str(OUT / ("desk_draft.png" if DRAFT else "desk.png"))
+    bpy.ops.render.render(write_still=True)
+    sys.exit(0)
 (OUT / "anchors.json").write_text(json.dumps(layout, indent=2) + "\n")
-scene.render.filepath = str(OUT / "machine.png")
+scene.render.filepath = str(OUT / ("machine_draft.png" if DRAFT else "machine.png"))
 bpy.ops.render.render(write_still=True)
+if DRAFT:
+    sys.exit(0)
 
 
 # Bake just the switch patch in each position. The border uses whole screen

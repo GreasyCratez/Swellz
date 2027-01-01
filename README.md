@@ -8,7 +8,7 @@ and Swell (the closed heads leak, and the sound clouds up). A warm record path, 
 circuit bends. Modelled on the Italian magnetic-drum echo machines of the 1960s: our own code and our own face, no
 brand, logo or text of the original anywhere in the plugin.
 
-- uid `Swlz`, version 0.1.2, effect (stereo in / stereo out), BENT rev GC-76 (olive board, a vinyl record with a crate
+- uid `Swlz`, version 0.1.3, effect (stereo in / stereo out), BENT rev GC-76 (olive board, a vinyl record with a crate
   on the label, hidden in the copper).
 - Needs MPC OS 3.10.1 or later with External Plugin Support on (Preferences > Enhancements (Beta) > Enable Enhancements
   and External Plugin Support). On the MPC Sample it runs as Knob FX (firmware v1.4.0 or later; MIDI Config > Dev
@@ -152,6 +152,7 @@ Ave (OFL) and DejaVu Serif (Bitstream Vera licence, tools/fonts/LICENSE_DEJAVU) 
 
 ## Changes
 
+* **0.1.3** (2027-01-01): Skin only: the machine and the control deck lie on a butcher-block desk. Tested on the MPC Key 61.
 * **0.1.2** (2026-12-13): Plain drum cap with a nickel rim and a printed Greasy.wtf mark.
 * **0.1.1** (2026-12-13): 3D open-lid chassis, four live face dials, numbered head pilots, modelled bypass lever,
   revised control deck and clearer BENT lettering.
